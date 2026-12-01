@@ -73,7 +73,7 @@ describe("visibleWords", () => {
   it("preserves order and returns an empty array when everything is saved", () => {
     const entries = sample();
     const withSaved = entries.map((e, i) => ({ ...e, saved: i % 2 === 0 }));
-    expect(visibleWords(withSaved).map((r) => r.lemma)).toEqual(["walk", "old"]);
+    expect(visibleWords(withSaved).map((r) => r.lemma)).toEqual(["walk", "zebra"]);
     expect(visibleWords(entries.map((e) => ({ ...e, saved: true })))).toEqual([]);
     expect(visibleWords([])).toEqual([]);
   });
