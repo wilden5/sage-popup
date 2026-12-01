@@ -30,12 +30,13 @@ import {
   clearTracker,
   readTracker,
   readTrackerSettings,
+  saveWord,
   unsaveWord,
   writeTracker,
   writeTrackerSettings
 } from "../tracker/storage";
 import { deletePhrase, readPhraseCollection } from "../collection/storage";
-import { countByStatus, filterByQuery, listWords } from "./words";
+import { countByStatus, filterByQuery, listWords, visibleWords } from "./words";
 import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./words";
 
 (() => {
@@ -255,6 +256,18 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     // The cleanup confirm panel is transient view state — switching tabs
     // always collapses it.
     confirmPanel = null;
+    if (which === "tracker") {
+      // Entering the tab re-reads the tracker (a save made from the popup
+      // while this page was open) without resetting search/chip/sort state.
+      void (async () => {
+        try {
+          trackerState.data = await readTracker();
+        } catch (err) {
+          // storage unavailable — keep the in-memory data
+        }
+        renderTracker();
+      })();
+    }
     if (which === "cards") {
       // Entering the tab resets its search + chip filter and reloads the data.
       cardsState.query = "";
@@ -319,6 +332,7 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     query: string;
     sort: SortKey;
     page: number;
+    phraseCount: number; // saved phrases — part of the "in your cards" total
   } = {
     data: emptyTracker(),
     settings: defaultTrackerSettings(),
@@ -326,6 +340,7 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     query: "",
     sort: "count",
     page: 1,
+    phraseCount: 0,
   };
 
   function actionButton(label: string, cls: string, onClick: () => void): HTMLButtonElement {
@@ -367,7 +382,18 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     void persistTracker();
   }
 
-  function buildWordRow(entry: WordEntry): HTMLElement {
+  // A row save has no sentence context (the definition is already on the
+  // entry); after it resolves both tabs re-render from fresh storage.
+  async function saveWordRow(lemma: string): Promise<void> {
+    try {
+      await saveWord(lemma, "");
+    } catch (err) {
+      // storage unavailable — nothing to refresh
+    }
+    await loadCards();
+  }
+
+  function buildWordRow(entry: WordEntry, archivedView: boolean): HTMLElement {
     const row = document.createElement("div");
     row.className = "word-row" + (entry.status === "archived" ? " archived" : "");
 
@@ -410,18 +436,23 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     actions.className = "word-actions";
     if (entry.status === "archived") {
       actions.appendChild(actionButton("Restore", "restore", () => restoreWord(entry.lemma)));
+      // Delete is reachable only from the Archived view — elsewhere the path
+      // to deleting a word runs through Archive.
+      if (archivedView) {
+        actions.appendChild(actionButton("Delete", "delete", () => deleteWord(entry.lemma)));
+      }
     } else {
+      actions.appendChild(actionButton("Save", "save", () => void saveWordRow(entry.lemma)));
       actions.appendChild(actionButton("Archive", "archive", () => archiveWord(entry.lemma)));
     }
-    actions.appendChild(actionButton("Delete", "delete", () => deleteWord(entry.lemma)));
     row.appendChild(actions);
 
     return row;
   }
 
-  function renderRows(rows: WordEntry[], trackerEmpty: boolean): void {
+  function renderRows(rows: WordEntry[], allCount: number, visibleCount: number): void {
     listEl.textContent = "";
-    if (trackerEmpty) {
+    if (allCount === 0) {
       const p = document.createElement("p");
       p.className = "empty";
       p.textContent = "No words yet. Select words on pages — meetings are counted automatically.";
@@ -431,12 +462,15 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     if (rows.length === 0) {
       const p = document.createElement("p");
       p.className = "empty";
-      p.textContent = "Nothing found.";
+      p.textContent =
+        visibleCount === 0 && trackerState.query.trim() === ""
+          ? "No words here — saved words live in the Cards to learn tab."
+          : "Nothing found.";
       listEl.appendChild(p);
       return;
     }
     for (const entry of rows) {
-      listEl.appendChild(buildWordRow(entry));
+      listEl.appendChild(buildWordRow(entry, trackerState.filter === "archived"));
     }
   }
 
@@ -467,14 +501,20 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
   }
 
   function renderTracker(): void {
-    const entries = Object.values(trackerState.data.words);
+    // Saved words live only in Cards to learn — the vocabulary tab shows
+    // the rest. The whole collection still drives the "in your cards" total.
+    const all = Object.values(trackerState.data.words);
+    const entries = visibleWords(all);
+    const savedCount = all.filter((entry) => entry.saved === true).length;
     // The summary line stays about the whole collection; the chip counts
     // describe the CURRENT search result set (query applied, all statuses).
     const allCounts = countByStatus(entries);
     const counts = countByStatus(filterByQuery(entries, trackerState.query));
 
     summaryEl.textContent =
-      entries.length + " word" + (entries.length === 1 ? "" : "s") + " · " + allCounts.ready + " ready to learn";
+      entries.length + " word" + (entries.length === 1 ? "" : "s") +
+      " · " + allCounts.ready + " ready to learn" +
+      " · " + (savedCount + trackerState.phraseCount) + " in your cards";
 
     chipsEl.textContent = "";
     for (const chip of CHIPS) {
@@ -503,9 +543,9 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     });
     trackerState.page = result.page; // clamp the page if it overflowed
 
-    renderRows(result.rows, entries.length === 0);
+    renderRows(result.rows, all.length, entries.length);
     renderPagination(result);
-    renderFooter(allCounts, entries.length);
+    renderFooter(allCounts, all.length);
   }
 
   /**
@@ -604,7 +644,7 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
       }
       confirmPanel = null;
       trackerState.page = 1;
-      renderTracker();
+      await loadCards(); // re-render both tabs and both summaries from fresh storage
     })();
   });
 
@@ -619,7 +659,7 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
       }
       confirmPanel = null;
       trackerState.page = 1;
-      renderTracker();
+      await loadCards(); // re-render both tabs and both summaries from fresh storage
     })();
   });
 
@@ -695,10 +735,15 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
         }
       }
       cardsState.items = items;
+      // Keep the vocabulary tab honest too: both tabs render from the same
+      // fresh storage snapshot.
+      trackerState.data = tracker;
+      trackerState.phraseCount = Object.keys(phrases.phrases).length;
     } catch (err) {
       // storage unavailable — render whatever is in memory
     }
     renderCards();
+    renderTracker();
   }
 
   function deleteCard(item: CardItem): void {
