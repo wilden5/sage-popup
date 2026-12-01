@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   PHRASE_COLLECTION_KEY,
+  deleteAllPhrases,
   deletePhrase,
   readPhraseCollection,
   savePhrase,
@@ -123,5 +124,36 @@ describe("savePhrase / deletePhrase", () => {
     await deletePhrase("no such phrase");
     const data = await readPhraseCollection();
     expect(Object.keys(data.phrases)).toEqual(["take it easy"]);
+  });
+});
+
+describe("deleteAllPhrases", () => {
+  let store: Map<string, unknown>;
+
+  beforeEach(() => {
+    store = new Map();
+    installChromeMock(store);
+  });
+
+  it("removes all phrases and writes back an empty collection with the current schema version", async () => {
+    await savePhrase("take it easy", "ctx a", "def a");
+    await savePhrase("spill the beans", "ctx b", "def b");
+    await deleteAllPhrases();
+    const data = await readPhraseCollection();
+    expect(data).toEqual(emptyPhraseCollection());
+    expect(data.schemaVersion).toBe(PHRASES_SCHEMA_VERSION);
+    expect(store.get(PHRASE_COLLECTION_KEY)).toEqual({
+      schemaVersion: PHRASES_SCHEMA_VERSION,
+      phrases: {},
+    });
+  });
+
+  it("is a no-op on an already-empty collection", async () => {
+    await deleteAllPhrases();
+    expect(await readPhraseCollection()).toEqual(emptyPhraseCollection());
+    expect(store.get(PHRASE_COLLECTION_KEY)).toEqual({
+      schemaVersion: PHRASES_SCHEMA_VERSION,
+      phrases: {},
+    });
   });
 });

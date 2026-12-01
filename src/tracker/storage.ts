@@ -95,6 +95,19 @@ export async function unsaveWord(lemma: string): Promise<void> {
 }
 
 /**
+ * Permanently remove every saved word entry (the "Delete saved words"
+ * bulk action). Unsaved entries are kept intact, fields unchanged.
+ */
+export async function deleteSavedWords(): Promise<void> {
+  const data = await readTracker();
+  for (const lemma of Object.keys(data.words)) {
+    const entry = data.words[lemma];
+    if (entry && entry.saved === true) delete data.words[lemma];
+  }
+  await writeTracker(data);
+}
+
+/**
  * Read the tracker settings. Missing key, non-object value, a schema
  * version mismatch, or a non-numeric threshold all yield the defaults —
  * corrupt data must never throw here. A numeric threshold is clamped

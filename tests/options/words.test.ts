@@ -7,6 +7,7 @@ import {
   filterByQuery,
   listWords,
   selectEntries,
+  visibleWords,
 } from "../../src/options/words";
 import { makeWordId } from "../../src/tracker/model";
 import type { WordEntry, WordStatus } from "../../src/tracker/model";
@@ -55,6 +56,26 @@ describe("compareByRecentlySeen", () => {
     ];
     rows.sort(compareByRecentlySeen);
     expect(rows.map((r) => r.lemma)).toEqual(["new-high", "new-low", "old"]);
+  });
+});
+
+describe("visibleWords", () => {
+  it("filters saved === true and keeps saved === false and saved === undefined", () => {
+    const entries = [
+      makeEntry("a", { saved: true }),
+      makeEntry("b", { saved: false }),
+      makeEntry("c"),
+      makeEntry("d", { saved: true }),
+    ];
+    expect(visibleWords(entries).map((r) => r.lemma)).toEqual(["b", "c"]);
+  });
+
+  it("preserves order and returns an empty array when everything is saved", () => {
+    const entries = sample();
+    const withSaved = entries.map((e, i) => ({ ...e, saved: i % 2 === 0 }));
+    expect(visibleWords(withSaved).map((r) => r.lemma)).toEqual(["walk", "old"]);
+    expect(visibleWords(entries.map((e) => ({ ...e, saved: true })))).toEqual([]);
+    expect(visibleWords([])).toEqual([]);
   });
 });
 

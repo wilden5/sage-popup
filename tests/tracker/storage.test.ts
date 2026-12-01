@@ -10,6 +10,7 @@ import {
   writeTrackerSettings,
   saveWord,
   unsaveWord,
+  deleteSavedWords,
 } from "../../src/tracker/storage";
 import { TRACKER_SETTINGS_SCHEMA_VERSION, defaultTrackerSettings } from "../../src/tracker/settings";
 import { DEFAULT_THRESHOLD, WORD_TRACKER_SCHEMA_VERSION, emptyTracker } from "../../src/tracker/model";
@@ -249,5 +250,60 @@ describe("saveWord / unsaveWord", () => {
     await seed({ run: makeEntry("run") });
     await unsaveWord("unknown");
     expect(Object.keys((await readTracker()).words)).toEqual(["run"]);
+  });
+});
+
+describe("deleteSavedWords", () => {
+  let store: Map<string, unknown>;
+
+  beforeEach(() => {
+    store = new Map();
+    installChromeMock(store);
+  });
+
+  function makeEntry(lemma: string, saved?: boolean): WordEntry {
+    const entry: WordEntry = {
+      id: lemma + "-id",
+      lemma,
+      forms: [lemma],
+      count: 2,
+      firstSeen: 1000,
+      lastSeen: 2000,
+      updatedAt: 2000,
+      status: "active",
+      definition: "definition of " + lemma,
+      context: "context of " + lemma,
+    };
+    if (saved !== undefined) entry.saved = saved;
+    return entry;
+  }
+
+  it("removes exactly the saved entries and keeps unsaved ones with all fields intact", async () => {
+    const savedEntry = makeEntry("run", true);
+    const unsaved = makeEntry("walk", false);
+    const noFlag = makeEntry("think");
+    await writeTracker({
+      schemaVersion: WORD_TRACKER_SCHEMA_VERSION,
+      words: { run: savedEntry, walk: unsaved, think: noFlag },
+    });
+    await deleteSavedWords();
+    const data = await readTracker();
+    expect(Object.keys(data.words).sort()).toEqual(["think", "walk"]);
+    expect(data.words["walk"]).toEqual(unsaved);
+    expect(data.words["think"]).toEqual(noFlag);
+    expect(data.schemaVersion).toBe(WORD_TRACKER_SCHEMA_VERSION);
+  });
+
+  it("is a no-op when nothing is saved", async () => {
+    const unsaved = makeEntry("walk", false);
+    await writeTracker({ schemaVersion: WORD_TRACKER_SCHEMA_VERSION, words: { walk: unsaved } });
+    await deleteSavedWords();
+    expect(await readTracker()).toEqual({
+      schemaVersion: WORD_TRACKER_SCHEMA_VERSION,
+      words: { walk: unsaved },
+    });
+    await writeTracker(emptyTracker());
+    await deleteSavedWords();
+    expect(await readTracker()).toEqual(emptyTracker());
   });
 });

@@ -71,3 +71,11 @@ export async function deletePhrase(key: string): Promise<void> {
   delete data.phrases[key];
   await writePhraseCollection(data);
 }
+
+/**
+ * Remove every phrase entry (the "Delete saved phrases" bulk action).
+ * Writes back an empty collection with the current schema version.
+ */
+export async function deleteAllPhrases(): Promise<void> {
+  await writePhraseCollection(emptyPhraseCollection());
+}

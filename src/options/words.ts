@@ -47,6 +47,11 @@ export function compareByRecentlySeen(a: WordEntry, b: WordEntry): number {
   return b.count - a.count;
 }
 
+/** Entries visible in the Your vocabulary tab: saved words live only in Cards to learn. */
+export function visibleWords(entries: WordEntry[]): WordEntry[] {
+  return entries.filter((entry) => entry.saved !== true);
+}
+
 /** Per-status entry counts for the filter chips (ignores the query). */
 export function countByStatus(entries: WordEntry[]): StatusCounts {
   const counts: StatusCounts = { all: entries.length, active: 0, ready: 0, archived: 0 };
