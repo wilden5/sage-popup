@@ -474,6 +474,22 @@
       <input id="cards-search" type="search" autocomplete="off" placeholder="Search saved…" />
       <div id="cards-chips" class="chips"></div>
       <div id="cards-list"></div>
+      <div id="cards-cleanup" class="cleanup" hidden>
+        <div class="cleanup-buttons">
+          <button id="delete-saved-words" class="cleanup-btn" type="button"></button>
+          <button id="delete-saved-phrases" class="cleanup-btn" type="button"></button>
+        </div>
+        <div id="confirm-saved-words" class="confirm-panel" hidden>
+          <span id="confirm-saved-words-text" class="confirm-text"></span>
+          <button id="confirm-saved-words-yes" class="confirm-yes" type="button">Delete saved words</button>
+          <button id="confirm-saved-words-cancel" class="confirm-cancel" type="button">Cancel</button>
+        </div>
+        <div id="confirm-saved-phrases" class="confirm-panel" hidden>
+          <span id="confirm-saved-phrases-text" class="confirm-text"></span>
+          <button id="confirm-saved-phrases-yes" class="confirm-yes" type="button">Delete saved phrases</button>
+          <button id="confirm-saved-phrases-cancel" class="confirm-cancel" type="button">Cancel</button>
+        </div>
+      </div>
     </div>
     <script src="options.js"></script>
   </body>

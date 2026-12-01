@@ -28,6 +28,7 @@ import type { WordTrackerSettings } from "../tracker/settings";
 import {
   clearArchived,
   clearTracker,
+  deleteSavedWords,
   readTracker,
   readTrackerSettings,
   saveWord,
@@ -35,7 +36,7 @@ import {
   writeTracker,
   writeTrackerSettings
 } from "../tracker/storage";
-import { deletePhrase, readPhraseCollection } from "../collection/storage";
+import { deleteAllPhrases, deletePhrase, readPhraseCollection } from "../collection/storage";
 import { countByStatus, filterByQuery, listWords, visibleWords } from "./words";
 import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./words";
 
@@ -253,9 +254,10 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
     panelAi.hidden = which !== "ai";
     panelTracker.hidden = which !== "tracker";
     panelCards.hidden = which !== "cards";
-    // The cleanup confirm panel is transient view state — switching tabs
-    // always collapses it.
+    // The cleanup confirm panels are transient view state — switching tabs
+    // always collapses them.
     confirmPanel = null;
+    cardsConfirm = null;
     if (which === "tracker") {
       // Entering the tab re-reads the tracker (a save made from the popup
       // while this page was open) without resetting search/chip/sort state.
@@ -679,6 +681,21 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
   const cardsSearchInput = document.getElementById("cards-search") as HTMLInputElement;
   const cardsChipsEl = document.getElementById("cards-chips") as HTMLElement;
   const cardsListEl = document.getElementById("cards-list") as HTMLElement;
+  const cardsCleanupEl = document.getElementById("cards-cleanup") as HTMLElement;
+  const deleteSavedWordsBtn = document.getElementById("delete-saved-words") as HTMLButtonElement;
+  const deleteSavedPhrasesBtn = document.getElementById("delete-saved-phrases") as HTMLButtonElement;
+  const confirmSavedWordsPanel = document.getElementById("confirm-saved-words") as HTMLElement;
+  const confirmSavedWordsText = document.getElementById("confirm-saved-words-text") as HTMLElement;
+  const confirmSavedWordsYes = document.getElementById("confirm-saved-words-yes") as HTMLButtonElement;
+  const confirmSavedWordsCancel = document.getElementById("confirm-saved-words-cancel") as HTMLButtonElement;
+  const confirmSavedPhrasesPanel = document.getElementById("confirm-saved-phrases") as HTMLElement;
+  const confirmSavedPhrasesText = document.getElementById("confirm-saved-phrases-text") as HTMLElement;
+  const confirmSavedPhrasesYes = document.getElementById("confirm-saved-phrases-yes") as HTMLButtonElement;
+  const confirmSavedPhrasesCancel = document.getElementById("confirm-saved-phrases-cancel") as HTMLButtonElement;
+
+  // Which cards cleanup confirmation panel is open ("words" | "phrases" | null).
+  // Transient view state only — never persisted.
+  let cardsConfirm: "words" | "phrases" | null = null;
 
   type CardKind = "word" | "phrase";
 
@@ -789,13 +806,48 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
 
     const actions = document.createElement("div");
     actions.className = "card-actions";
-    actions.appendChild(actionButton("Delete", "delete", () => deleteCard(item)));
+    if (item.kind === "word") {
+      // Unsave is fully reversible — the tracker entry stays in Your vocabulary.
+      actions.appendChild(actionButton("Unsave", "restore", () => deleteCard(item)));
+    } else {
+      // A phrase has no tracker entry — this really removes it.
+      actions.appendChild(actionButton("Delete", "delete", () => deleteCard(item)));
+    }
     card.appendChild(actions);
 
     return card;
   }
 
+  /**
+   * Bulk cleanup under the cards list: hidden on an empty collection,
+   * live whole-collection counts on the buttons (a button hides at 0), and
+   * the two confirm panels are mutually exclusive.
+   */
+  function renderCardsCleanup(): void {
+    const items = cardsState.items;
+    const wordTotal = items.filter((item) => item.kind === "word").length;
+    const phraseTotal = items.filter((item) => item.kind === "phrase").length;
+    cardsCleanupEl.hidden = items.length === 0;
+    deleteSavedWordsBtn.hidden = wordTotal === 0;
+    deleteSavedPhrasesBtn.hidden = phraseTotal === 0;
+    deleteSavedWordsBtn.textContent = "Delete saved words (" + wordTotal + ")";
+    deleteSavedPhrasesBtn.textContent = "Delete saved phrases (" + phraseTotal + ")";
+    confirmSavedWordsPanel.hidden = cardsConfirm !== "words";
+    confirmSavedPhrasesPanel.hidden = cardsConfirm !== "phrases";
+    if (cardsConfirm === "words") {
+      confirmSavedWordsText.textContent =
+        "This will permanently delete all " + wordTotal + " saved word" + (wordTotal === 1 ? "" : "s") +
+        ". They will not return to Your vocabulary. This cannot be undone.";
+    }
+    if (cardsConfirm === "phrases") {
+      confirmSavedPhrasesText.textContent =
+        "This will permanently delete all " + phraseTotal + " saved phrase" + (phraseTotal === 1 ? "" : "s") +
+        ". This cannot be undone.";
+    }
+  }
+
   function renderCards(): void {
+    renderCardsCleanup();
     const total = cardsState.items.length;
     // The summary line stays about the whole collection; the chip counts
     // describe the CURRENT search result set (query applied) — same
@@ -816,6 +868,7 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
       btn.textContent = chip.label + " (" + n + ")";
       btn.addEventListener("click", () => {
         cardsState.filter = chip.filter;
+        cardsConfirm = null; // switching the card chip collapses any open panel
         renderCards();
       });
       cardsChipsEl.appendChild(btn);
@@ -849,6 +902,53 @@ import type { SortKey, StatusCounts, StatusFilter, WordListResult } from "./word
 
   cardsSearchInput.addEventListener("input", () => {
     cardsState.query = cardsSearchInput.value;
+    cardsConfirm = null; // typing in the cards search collapses any open panel
+    renderCards();
+  });
+
+  // Cleanup triggers: toggle their own panel, mutually exclusive with the
+  // other one; clicking the open trigger again closes it.
+  deleteSavedWordsBtn.addEventListener("click", () => {
+    cardsConfirm = cardsConfirm === "words" ? null : "words";
+    renderCards();
+  });
+
+  deleteSavedPhrasesBtn.addEventListener("click", () => {
+    cardsConfirm = cardsConfirm === "phrases" ? null : "phrases";
+    renderCards();
+  });
+
+  confirmSavedWordsYes.addEventListener("click", () => {
+    (async () => {
+      try {
+        await deleteSavedWords(); // permanent — the entries are gone from Your vocabulary too
+      } catch (err) {
+        // storage unavailable — refresh from memory anyway
+      }
+      cardsConfirm = null;
+      await loadCards(); // re-render both tabs and both summaries from fresh storage
+    })();
+  });
+
+  confirmSavedPhrasesYes.addEventListener("click", () => {
+    (async () => {
+      try {
+        await deleteAllPhrases(); // permanent — every phrase entry is removed
+      } catch (err) {
+        // storage unavailable — refresh from memory anyway
+      }
+      cardsConfirm = null;
+      await loadCards(); // re-render both tabs and both summaries from fresh storage
+    })();
+  });
+
+  confirmSavedWordsCancel.addEventListener("click", () => {
+    cardsConfirm = null;
+    renderCards();
+  });
+
+  confirmSavedPhrasesCancel.addEventListener("click", () => {
+    cardsConfirm = null;
     renderCards();
   });
 

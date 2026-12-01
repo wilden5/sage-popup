@@ -229,6 +229,7 @@ async function toggleBookmark(): Promise<void> {
 /** Append the meeting indicator to the head row once storage resolves. */
 async function showMeetingIndicator(entry: WordEntry | null): Promise<void> {
   if (!entry || !popupState.node) return;
+  if (entry.saved) return; // a saved word shows the filled bookmark alone
   let threshold: number | undefined;
   try {
     threshold = (await readTrackerSettings()).threshold;
